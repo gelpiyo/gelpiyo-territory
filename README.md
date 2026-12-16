@@ -6,6 +6,8 @@
 - **シンプル / イベント** … 2D盤（9×9〜）
 - **エキストラ** … Three.js による 9×9×9 の3D盤。挟む向きにZ軸が加わり、陣地が2段階になります
 
+プレイヤー名を登録すると、AI戦で勝った記録をランキングに送れます（[名前とランキング](#名前とランキング)）。
+
 ---
 
 ## 起動方法
@@ -109,6 +111,25 @@ python -m http.server 8000
 
 ---
 
+## 名前とランキング
+
+タイトル画面の「名前を決める」でプレイヤー名を決めると、αTEST の窓口（Cloud Run 上のサーバー）に登録されます。AI戦で勝った対局は、結果画面からランキングに自動で送られます。
+
+- **ランキング点** ＝ 得点 ×（3,600 − 対局の秒数）× AIの強さ（弱い1・普通2・強い3）。60分以上かかった対局と、人間同士の対局は対象外です
+- **名前** … 1〜20文字です。ほかの人と同じ名前でもかまいません
+- **引き継ぎコード** … 登録すると `XXXX-XXXX-XXXX` 形式のコードが出ます。名前の画面の「ほかの端末から引き継ぐ」に入れると、別の端末で名前と記録を引き継げます
+- **控え** … 対局の記録・中断中の対局・テーマを、対局の終わりや中断のときに窓口へ自動で送ります（引き継ぎのときに戻します）
+- **送れなかった結果** … 通信に失敗した結果は端末に残し（最大5件）、次にランキングを開いたときか、次のAI戦を始めたときに送り直します
+
+接続先は `server-config.js`（Web版）と `godot/data/server.json`（Godot版）に書いてあります。変えるときは両方を同じ値にしてください。
+
+詳しい仕様は次の2つにまとめています。
+
+- [docs/account-ranking-spec.md](docs/account-ranking-spec.md) … ランキング点・名前の決まり・引き継ぎコードの整形・控えの中身・画面の文言（通信しない部分）
+- [docs/server-spec.md](docs/server-spec.md) … 窓口との通信（使う入口・送り直しの決まり・端末に置くデータ・画面の流れ・文言の表）
+
+---
+
 ## ファイル構成
 
 | ファイル | 役割 |
@@ -120,8 +141,15 @@ python -m http.server 8000
 | `extra-rules.js` | エキストラ（3D）のルールエンジン。外部依存なし |
 | `extra3d.js` | エキストラの3D描画（Three.js）。ESモジュール |
 | `gelpyto-model.js` | 3D駒のモデルデータ（量子化して埋め込み済み・27KB） |
+| `ranking.js` | ランキング点の計算と表示、対局がランキングの対象かの判定 |
+| `account.js` | 名前の決まり、引き継ぎコードの整形、端末のアカウントの読み書き、控えの中身を作る・読み戻す処理 |
+| `server-config.js` | 窓口の接続先と板の名前 |
+| `server-api.js` | 窓口との通信の部品（1つの入口に1つの関数）と、画面に出す文言 |
+| `online.js` | 名前の登録・成績の送信・順位表・引き継ぎ・控えの送信の流れ |
 | `three/` | Three.js r185.1 本体と TrackballControls |
 | `tools/build-gelpyto-model.mjs` | 3Dモデルの再生成スクリプト |
+| `tools/` のそのほか | テストと Godot 用のデータ作り（[テスト](#テスト)を参照） |
+| `docs/` | 名前・ランキングと窓口との通信の仕様 |
 | `images/` | 駒の画像と盤面の背景画像 |
 
 ---
@@ -174,6 +202,58 @@ const CUBE_OPACITY  = 0.50;   // 立方陣の濃さ（発光あり）
 
 - **3D表示は `file://` では動きません。** ES モジュールが読み込めないためです。2Dはそのままダブルクリックで動きます
 - 2Dは合法手が平均2.4手前後と少なめです。これは意図した仕様で、ルールは変更していません
+- **Web版は、今のままでは本番の窓口と通信できません。** 窓口が CORS（別の配信元からの通信の許可）に対応していないためです。管理者に CORS を許可してもらうか、Web版を窓口と同じ配信元から出す必要があります（例: Firebase Hosting の rewrite）。通信できなくても遊ぶことはでき、名前は端末に残ります。iPhone の Godot版には影響しません
+- ランキングに送れるのは、窓口の開催期間中だけです。開催 gc01 は 2026年11月30日に終わりました
+
+---
+
+## テスト
+
+自動のテストは、本番の窓口には決してつなぎません。通信のテストは、テスト専用のにせ窓口（`tools/mock-server.mjs`）だけを相手にします。
+
+### Web版（Node.js）
+
+作業フォルダで実行します。
+
+| コマンド | 確かめること |
+|---|---|
+| `node tools/check-account-ranking.cjs` | ランキング点・名前・引き継ぎコード・アカウント・控えの処理と画面の文言。通ると Godot版との照合データ（`godot/tests/fixtures/account_ranking.json`）を書き出します |
+| `node tools/check-server.cjs` | にせ窓口を相手にした窓口との通信の流れ。通ると文言の照合データ（`godot/tests/fixtures/server_texts.json`）を書き出します |
+| `node tools/make-rule-fixtures.cjs` | ルールの照合データ（`godot/tests/fixtures/rules_2d.json` / `rules_3d.json`）を作ります（[ルールが Web版と同じであることの確認](#ルールが-web版と同じであることの確認)） |
+
+### Godot版
+
+Web版のテストで照合データを作ってから流します。テストはこのPCの保存データを一時的に入れ替えるので、**同時に1本だけ**流し、その間は Godot エディタからゲームを実行しないでください。
+
+| コマンド | 確かめること |
+|---|---|
+| `godot --headless --path godot --script res://tests/rules_check.gd` | ルールとAIが Web版と同じか |
+| `godot --path godot --script res://tests/account_ranking_check.gd` | 名前・ランキングの処理と画面（Web版の照合データとも照らし合わせます） |
+| `node tools/check-server-godot.cjs` | にせ窓口を起こし、窓口との通信と画面（`server_check.gd`）を確かめます |
+| `godot --path godot --script res://tests/flick_scroll_check.gd` | 説明画面などのフリックスクロール |
+| `godot --path godot --script res://tests/result_return_check.gd` | 決着後の結果画面の開き直し |
+| `godot --path godot --script res://tests/result_history_check.gd` | 対局の記録 |
+
+`rules_check.gd` 以外はウィンドウを開いて実行します。iPhone のように画面の拡大率が1でない状態も確かめるため、`--resolution 195x422` や `--resolution 293x633` を付けても流してください（`check-server-godot.cjs` には `--resolution 195x422` のように渡します）。
+
+### ブラウザで確かめる
+
+にせ窓口に静的ファイルも返させると、ブラウザの画面を本番につながずに確かめられます。
+
+```bash
+node tools/mock-server.mjs --web .
+```
+
+表示された `LISTEN <ポート番号>` を使って `http://127.0.0.1:<ポート番号>/` を開きます。このときの接続先は にせ窓口になります（`server-config.js` の代わりに、接続先を空にした設定を返すため）。
+
+### 本番の窓口での確認
+
+本番の窓口での確認は、自動のテストではなく手で行います。
+
+1. Godot版を普通に起動し、「名前を決める」から名前を登録します
+2. 開催期間中に、AI戦を**30秒以上かけて**勝ちます（30秒未満だと「対局が短すぎます」で送れません）
+3. 結果画面とランキングに自分の記録が出ることを確かめます
+4. 終わったら、管理者にテストの記録を消してもらいます
 
 ---
 
@@ -190,10 +270,10 @@ const CUBE_OPACITY  = 0.50;   // 立方陣の濃さ（発光あり）
 | `godot/main.tscn` / `godot/main.gd` | 画面全体（タイトル・操作説明・設定・対局・結果）と対局の進行 |
 | `godot/rules/rules_2d.gd` | シンプル / イベントのルールとAI（`script.js` の 2D エンジンを移植） |
 | `godot/rules/rules_3d.gd` | エキストラのルールとAI（`extra-rules.js` を移植） |
-| `godot/game/` | 対局の進行（`match_2d.gd` / `match_3d.gd`）、マップ読み込み、中断データの保存 |
-| `godot/ui/` | 2D盤・3D盤の表示、配色（`style.css` の色）、3D駒のメッシュ |
-| `godot/data/` | `map.js` と `gelpyto-model.js` から書き出した JSON |
-| `godot/tests/` | Web版とのルール照合テスト（`rules_check.gd`）、説明画面などのフリックスクロールの確認（`flick_scroll_check.gd`）、決着後の結果画面の開き直しの確認（`result_return_check.gd`）、対局の記録の確認（`result_history_check.gd`）。`rules_check.gd` 以外はウィンドウを開いて実行（このPCの記録は退避して元に戻します） |
+| `godot/game/` | 対局の進行（`match_2d.gd` / `match_3d.gd`）、マップ読み込み、中断データの保存。ランキング点（`ranking_score.gd`）、名前とアカウント（`account_store.gd`）、控え（`save_backup.gd`）、窓口との通信（`server_api.gd` / `online.gd`） |
+| `godot/ui/` | 2D盤・3D盤の表示、配色（`style.css` の色）、3D駒のメッシュ、名前の画面の引き継ぎの欄（`transfer_sections.gd`） |
+| `godot/data/` | `map.js` と `gelpyto-model.js` から書き出した JSON と、窓口の接続先（`server.json`） |
+| `godot/tests/` | Web版とのルール照合（`rules_check.gd`）、名前・ランキング（`account_ranking_check.gd`）、窓口との通信（`server_check.gd`）、フリックスクロール（`flick_scroll_check.gd`）、結果画面の開き直し（`result_return_check.gd`）、対局の記録（`result_history_check.gd`）。実行方法は[テスト](#テスト)を参照 |
 | `godot/images` | 作業フォルダ直下の `images/` へのリンク（実体は Web版と共用） |
 | `godot/project.godot` / `godot/export_presets.cfg` | Godot のプロジェクト設定 / iOS の書き出し設定 |
 | `godot/addons/godot_ai/` | エディタを Claude から操作するための godot-ai プラグイン（アプリの書き出し時には取り除かれます） |
@@ -224,7 +304,7 @@ node tools/export-godot-data.cjs
 
 - スマートフォンの縦画面に合わせて並べ直しました。「対戦設定の詳細」と「ルール」はボタンで開く画面です
 - 3D盤は、1本指のドラッグで回転、ピンチで拡大縮小、2本指のドラッグで平行移動します（PC ではホイールで拡大縮小、右ドラッグで平行移動）
-- テーマ（ライト / ダーク）と中断データは端末内（`user://`）に保存します
+- テーマ（ライト / ダーク）・中断データ・アカウント・送れなかった結果は端末内（`user://`）に保存します
 
 ### iPhone アプリへの書き出し（Mac が必要）
 
