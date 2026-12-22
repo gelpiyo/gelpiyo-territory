@@ -293,7 +293,8 @@ function checkTransferCodes(account) {
 }
 
 // --- §6 アカウント -------------------------------------------------------------
-const DEFAULT_ACCOUNT = { version: 1, name: '', playerId: null, deviceKey: null, transferCode: null, serverName: null };
+const SAMPLE_INSTALL_ID = '0123456789abcdef0123456789abcdef';
+const DEFAULT_ACCOUNT = { version: 1, name: '', playerId: null, deviceKey: null, transferCode: null, serverName: null, installId: null };
 function checkAccountStore() {
     const { account, storage, warnings } = loadPureModules();
     checkAccountRead(account, storage);
@@ -314,6 +315,10 @@ function checkAccountRead(account, storage) {
         storage.setItem('gelpiyo-account', JSON.stringify(odd));
         same(account.readAccount(), { ...DEFAULT_ACCOUNT, deviceKey: 'k-1' });
     });
+    check('窓口が受け付けない形の installId は null で読む', () => ['short', 'a'.repeat(65), 'あ'.repeat(32), 5].forEach(installId => {
+        storage.setItem('gelpiyo-account', JSON.stringify({ version: 1, name: '', installId }));
+        same(account.readAccount(), DEFAULT_ACCOUNT);
+    }));
     check('サーバーが受け付けた名前（serverName）を読む', () => {
         storage.setItem('gelpiyo-account', JSON.stringify({ version: 1, name: 'ぴよ太', serverName: 'ぴよ' }));
         same(account.readAccount(), { ...DEFAULT_ACCOUNT, name: 'ぴよ太', serverName: 'ぴよ' });
@@ -326,14 +331,14 @@ function checkAccountWrite(account, storage) {
         same(JSON.parse(storage.getItem('gelpiyo-account')), { ...DEFAULT_ACCOUNT, name: 'ぴよ太' });
     });
     check('書き込みで既存の番号などを消さない', () => {
-        const kept = { version: 1, name: 'a', playerId: 'p-1', deviceKey: 'k-1', transferCode: 'ABCD-EFGH-JK23', serverName: 'a' };
+        const kept = { version: 1, name: 'a', playerId: 'p-1', deviceKey: 'k-1', transferCode: 'ABCD-EFGH-JK23', serverName: 'a', installId: SAMPLE_INSTALL_ID };
         storage.setItem('gelpiyo-account', JSON.stringify({ ...kept, future: 1 }));
         account.writeAccountName('b');
         same(JSON.parse(storage.getItem('gelpiyo-account')), { ...kept, name: 'b' });
     });
 }
 function checkAccountWriteFields(account, storage) {
-    const kept = { version: 1, name: 'ぴよ太', playerId: 'p-1', deviceKey: 'k-1', transferCode: 'ABCD-EFGH-JK23', serverName: 'ぴよ太' };
+    const kept = { version: 1, name: 'ぴよ太', playerId: 'p-1', deviceKey: 'k-1', transferCode: 'ABCD-EFGH-JK23', serverName: 'ぴよ太', installId: null };
     check('writeAccount は渡したキーだけ書き換え、ほかは残す', () => {
         storage.setItem('gelpiyo-account', JSON.stringify(kept));
         same(account.writeAccount({ deviceKey: null, playerId: null, serverName: null }), { ok: true, message: '' });

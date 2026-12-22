@@ -192,7 +192,7 @@
         const board = settings === null ? '' : `/v1/challenge/${encodeURIComponent(settings.board)}`;
         return Object.freeze({
             offline: settings === null,
-            register: name => send('POST', '/v1/players', { body: { name } }),
+            register: (name, installId) => send('POST', '/v1/players', { body: { name, installId } }),
             rename: (key, name) => send('PATCH', '/v1/me', { key, body: { name } }),
             reissueCode: key => send('POST', '/v1/me/code', { key }),
             recover: code => send('POST', '/v1/recover', { body: { code } }),

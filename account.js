@@ -22,7 +22,11 @@
     const ACCOUNT_STORAGE_KEY = 'gelpiyo-account';
     const ACCOUNT_VERSION = 1;
     const ACCOUNT_SAVE_FAILED = 'この端末に名前を保存できませんでした。';
-    const ACCOUNT_FIELDS = Object.freeze(['name', 'playerId', 'deviceKey', 'transferCode', 'serverName']);
+    const ACCOUNT_FIELDS = Object.freeze(['name', 'playerId', 'deviceKey', 'transferCode', 'serverName', 'installId']);
+    const INSTALL_ID_BYTES = 16;
+    const INSTALL_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
+    const HEX_RADIX = 16;
+    const HEX_BYTE_LENGTH = 2;
 
     const PENDING_STORAGE_KEY = 'gelpiyo-pending-finish';
     const PENDING_VERSION = 1;
@@ -92,7 +96,7 @@
 
     // --- 端末に置くアカウント（セーブの控えには入れません） -------------------
     function defaultAccount() {
-        return { version: ACCOUNT_VERSION, name: '', playerId: null, deviceKey: null, transferCode: null, serverName: null };
+        return { version: ACCOUNT_VERSION, name: '', playerId: null, deviceKey: null, transferCode: null, serverName: null, installId: null };
     }
     function keptValue(value) {
         return value === undefined ? null : value;
@@ -104,6 +108,15 @@
         const checked = validateName(raw);
         return checked.ok ? checked.name : '';
     }
+    // 窓口が受け付けない形のまま送り続けないよう、形の違う値は捨てて作り直させます。
+    function storedInstallId(value) {
+        return typeof value === 'string' && INSTALL_ID_PATTERN.test(value) ? value : null;
+    }
+    // この値を知る人は登録を横取りできるため、推測できない乱数にします（randomUUID は http の配信では使えません）。
+    function newInstallId() {
+        const bytes = window.crypto.getRandomValues(new Uint8Array(INSTALL_ID_BYTES));
+        return Array.from(bytes, byte => byte.toString(HEX_RADIX).padStart(HEX_BYTE_LENGTH, '0')).join('');
+    }
     function readAccount() {
         const data = readStoredJson(ACCOUNT_STORAGE_KEY);
         if (!isPlainObject(data))
@@ -114,7 +127,8 @@
             playerId: textOrNull(data.playerId),
             deviceKey: textOrNull(data.deviceKey),
             transferCode: textOrNull(data.transferCode),
-            serverName: textOrNull(data.serverName)
+            serverName: textOrNull(data.serverName),
+            installId: storedInstallId(data.installId)
         };
     }
     // 渡したキーだけを書き換え、サーバーが出した番号などのほかの値は残します。
@@ -260,6 +274,7 @@
         readAccount,
         writeAccount,
         writeAccountName,
+        newInstallId,
         isRegistered,
         needsSync,
         readPendingFinish,

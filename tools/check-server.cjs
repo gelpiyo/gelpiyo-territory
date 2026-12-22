@@ -2,6 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
+const { webcrypto } = require('crypto');
 const { spawn } = require('child_process');
 const { loadWebEngine, makeStub, ROOT } = require('./load-web-engine.cjs');
 
@@ -22,6 +23,10 @@ const BACKUP_RETRY_MS = 60000;
 const SAVE_LIMIT_BYTES = 512 * 1024;
 const TOP_LIMIT = 100;
 const HTTP_OK = 200;
+const HTTP_CREATED = 201;
+const REG_REPLAY_SEC = 86400;
+const INSTALL_ID_PATTERN = /^[0-9a-f]{32}$/;
+const SAMPLE_INSTALL_ID = '0123456789abcdef0123456789abcdef';
 const MS_PER_SEC = 1000;
 const HOUR_MS = 3600000;
 const EVENT_DAYS_MS = 30 * 24 * HOUR_MS;
@@ -392,7 +397,7 @@ function makeEngine(mock, options = {}) {
     const engine = loadWebEngine({
         document: doc,
         serverConfig: { baseUrl: mock.base, board: BOARD, timeoutMs: options.timeoutMs || CLIENT_TIMEOUT_MS },
-        globals: { fetch, AbortController, setTimeout: unrefTimeout, clearTimeout, console: capturingConsole(logs) }
+        globals: { fetch, AbortController, crypto: webcrypto, setTimeout: unrefTimeout, clearTimeout, console: capturingConsole(logs) }
     });
     return wrapEngine(engine, doc, logs, mock.base);
 }
@@ -809,7 +814,7 @@ async function checkApiBadReply(engine) {
 
 const SHAPE_PAYLOAD = { value: 9, cleared: true, detail: null };
 const SHAPE_CASES = [
-    { call: api => api.register('ぴよ'), method: 'POST', path: '/v1/players', key: null, body: { name: 'ぴよ' } },
+    { call: api => api.register('ぴよ', SAMPLE_INSTALL_ID), method: 'POST', path: '/v1/players', key: null, body: { name: 'ぴよ', installId: SAMPLE_INSTALL_ID } },
     { call: api => api.rename('KEY-1', 'ぴよ'), method: 'PATCH', path: '/v1/me', key: 'KEY-1', body: { name: 'ぴよ' } },
     { call: api => api.reissueCode('KEY-1'), method: 'POST', path: '/v1/me/code', key: 'KEY-1', body: undefined },
     { call: api => api.recover('ABCD-EFGH-JK23'), method: 'POST', path: '/v1/recover', key: null, body: { code: 'ABCD-EFGH-JK23' } },
@@ -878,7 +883,7 @@ async function checkSyncRegister(mock) {
         setName(engine, '登録する');
         same(await engine.online.syncAccount(), { ok: true, registered: true });
         const account = accountOf(engine);
-        same(redactAccount(account), { version: 1, name: '登録する', playerId: 'ID', deviceKey: 'KEY', transferCode: 'CODE', serverName: '登録する' });
+        same(redactAccount(account), { version: 1, name: '登録する', playerId: 'ID', deviceKey: 'KEY', transferCode: 'CODE', serverName: '登録する', installId: null });
         await waitForSave(mock, account.playerId);
         const state = await mock.state();
         same([state.saves[account.playerId].appVersion, state.names.includes('登録する')], [APP_VERSION, true]);
@@ -940,6 +945,98 @@ async function checkSyncFailure(mock) {
         same(accountOf(engine).deviceKey, null);
     });
 }
+// 窓口では登録が済んだのに、返事だけが届かなかった状態にします。
+async function registerWithLostReply(engine, mock, name) {
+    setName(engine, name);
+    await mock.fail({ count: 1, mode: 'lost' });
+    const result = plain(await engine.online.syncAccount());
+    same([result.ok, result.error, accountOf(engine).deviceKey], [false, 'network', null]);
+    return accountOf(engine).installId;
+}
+async function checkInstallIdLostReply(mock) {
+    const engine = makeEngine(mock);
+    await check('installId：登録の返事が届かなくても、送り直しは同じ番号にまとまりアカウントは増えない', async () => {
+        const before = (await mock.state()).players;
+        const installId = await registerWithLostReply(engine, mock, '返事なし');
+        assert.ok(INSTALL_ID_PATTERN.test(installId), 'installId を端末に残していない');
+        same([await registerWithLostReply(engine, mock, '返事なし') === installId, (await mock.state()).players], [true, before + 1]);
+        same(await engine.online.syncAccount(), { ok: true, registered: true });
+        const account = accountOf(engine);
+        same([(await mock.state()).players, account.installId, account.serverName], [before + 1, null, '返事なし']);
+        await waitForSave(mock, account.playerId);
+        same(plain(await makeApi(engine).recover(account.transferCode)).data.playerId, account.playerId);
+    });
+}
+async function checkInstallIdRenamed(mock) {
+    const engine = makeEngine(mock);
+    await check('installId：送り直す前に名前を変えたら、今の名前を残して窓口の名前も変える', async () => {
+        const before = (await mock.state()).players;
+        await registerWithLostReply(engine, mock, '最初の名前');
+        setName(engine, '変えた名前');
+        same(await engine.online.syncAccount(), { ok: true, registered: true });
+        const [account, state] = [accountOf(engine), await mock.state()];
+        same([account.name, account.serverName, state.players], ['変えた名前', '変えた名前', before + 1]);
+        same([state.names.includes('変えた名前'), state.names.includes('最初の名前')], [true, false]);
+        await waitForSave(mock, account.playerId);
+    });
+}
+async function checkInstallIdDropped(mock) {
+    const engine = makeEngine(mock);
+    const account = await register(engine, mock, '引き継がれる人');
+    await check('installId：引き継いだ後に前の端末が登録し直しても、引き継ぎ先の鍵は使える', async () => {
+        const taken = plain(await makeApi(engine).recover(account.transferCode)).data;
+        remember(taken.deviceKey);
+        setName(engine, '前の端末');
+        await engine.online.syncAccount();
+        same(await engine.online.syncAccount(), { ok: true, registered: true });
+        const after = accountOf(engine);
+        same([after.playerId !== account.playerId, plain(await makeApi(engine).myEntry(taken.deviceKey)).ok], [true, true]);
+        await waitForSave(mock, after.playerId);
+    });
+}
+async function checkInstallIdUnsaved(mock) {
+    const engine = makeEngine(mock);
+    await check('installId：端末に残せなければ登録を送らない', async () => {
+        setName(engine, '残せない');
+        const before = await requestCount(mock);
+        const restoreStorage = failStorageWrites(engine, 'gelpiyo-account');
+        const result = plain(await engine.online.syncAccount());
+        restoreStorage();
+        same([result.ok, result.error], [false, 'storage']);
+        await expectNoRequests(mock, before);
+    });
+}
+async function checkInstallIdAdopted(mock) {
+    const [source, target] = [makeEngine(mock), makeEngine(mock)];
+    const account = await register(source, mock, '引き継ぐ人');
+    await check('installId：登録の返事が届かないまま引き継いだら、残した値を捨てる', async () => {
+        await registerWithLostReply(target, mock, '登録の途中');
+        same(plain(await target.online.recover(account.transferCode)).ok, true);
+        same([accountOf(target).playerId, accountOf(target).installId], [account.playerId, null]);
+    });
+}
+async function checkInstallIdMock(mock) {
+    const api = makeApi(makeEngine(mock));
+    const send = async installId => plain(await api.register('直接', installId));
+    await check('にせ窓口：installId の形が違えば bad_install_id、24 時間を過ぎた送り直しは新しい番号', async () => {
+        same((await send('short')).error, 'bad_install_id');
+        const [first, again] = [await send(SAMPLE_INSTALL_ID), await send(SAMPLE_INSTALL_ID)];
+        await mock.clock(REG_REPLAY_SEC);
+        const late = await send(SAMPLE_INSTALL_ID);
+        await mock.clock(-REG_REPLAY_SEC);
+        [first, again, late].forEach(({ data }) => remember(data.deviceKey, data.recoveryCode));
+        same([first.status, again.status, late.status], [HTTP_CREATED, HTTP_OK, HTTP_CREATED]);
+        same([again.data.playerId === first.data.playerId, again.data.replayed, late.data.playerId === first.data.playerId], [true, true, false]);
+    });
+}
+async function checkInstallIds(mock) {
+    await checkInstallIdLostReply(mock);
+    await checkInstallIdRenamed(mock);
+    await checkInstallIdDropped(mock);
+    await checkInstallIdUnsaved(mock);
+    await checkInstallIdAdopted(mock);
+    await checkInstallIdMock(mock);
+}
 function makeHeldApi() {
     const held = [];
     const hold = kind => (...args) => new Promise(resolve => held.push({ kind, args, resolve }));
@@ -995,6 +1092,7 @@ async function checkSync(mock) {
     await checkSyncRename(mock);
     await checkSyncBadKey(mock);
     await checkSyncFailure(mock);
+    await checkInstallIds(mock);
     await checkSyncRaces(mock);
 }
 

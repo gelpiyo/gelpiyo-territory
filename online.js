@@ -92,25 +92,49 @@
         if (account.name === '' || ctx.api.offline)
             return SKIPPED;
         if (!ctx.account.isRegistered(account))
-            return registerAccount(ctx, account.name);
+            return registerAccount(ctx, account);
         return account.name === account.serverName ? SKIPPED : renameAccount(ctx, account);
     }
-    async function registerAccount(ctx, name) {
-        const result = await ctx.api.register(name);
+    // 返事が届かなくても次に同じ値で送り直せるよう、送る前に端末へ残します。
+    function ensureInstallId(ctx, account) {
+        if (account.installId !== null)
+            return { ok: true, installId: account.installId };
+        const installId = ctx.account.newInstallId();
+        const saved = ctx.account.writeAccount({ installId });
+        return saved.ok ? { ok: true, installId } : storageFailure(saved);
+    }
+    async function registerAccount(ctx, account) {
+        const install = ensureInstallId(ctx, account);
+        if (!install.ok)
+            return install;
+        const result = await ctx.api.register(account.name, install.installId);
         if (!result.ok)
             return result;
         if (!REGISTRATION_KEYS.every(key => isFilledText(result.data[key])))
             return badReply(result.status);
+        const stored = storeRegistration(ctx, account.name, result.data);
+        if (stored.registered && result.data.replayed === true)
+            await renameReplayed(ctx);
+        return stored;
+    }
+    function storeRegistration(ctx, sentName, data) {
         const account = currentAccount(ctx);
         // 返事を待つ間に引き継ぎで登録されていたら、そちらを残します。
         if (ctx.account.isRegistered(account))
             return SKIPPED;
-        const { playerId, deviceKey, recoveryCode } = result.data;
-        const saved = ctx.account.writeAccount({ ...acceptedName(account, name, result.data.name), playerId, deviceKey, transferCode: recoveryCode });
+        // 送り直しをまとめた返事の名前は最初に送ったものなので、端末の今の名前は残します。
+        const names = data.replayed === true ? { serverName: data.name } : acceptedName(account, sentName, data.name);
+        // installId を残すと、別の端末へ引き継いだ後の登録し直しで、窓口が引き継ぎ先の鍵を消してしまいます。
+        const saved = ctx.account.writeAccount({ ...names, playerId: data.playerId, deviceKey: data.deviceKey, transferCode: data.recoveryCode, installId: null });
         if (!saved.ok)
             return storageFailure(saved);
         backup(ctx);
         return { ok: true, registered: true };
+    }
+    async function renameReplayed(ctx) {
+        const account = currentAccount(ctx);
+        if (ctx.account.isRegistered(account) && ctx.account.needsSync(account))
+            await renameAccount(ctx, account);
     }
     async function renameAccount(ctx, account) {
         const result = await ctx.api.rename(account.deviceKey, account.name);
@@ -298,7 +322,7 @@
         return adopt(ctx, result.data, checked.code);
     }
     function adoptAccount(ctx, data, code) {
-        return ctx.account.writeAccount({ name: data.name, serverName: data.name, playerId: data.playerId, deviceKey: data.deviceKey, transferCode: code });
+        return ctx.account.writeAccount({ name: data.name, serverName: data.name, playerId: data.playerId, deviceKey: data.deviceKey, transferCode: code, installId: null });
     }
     function adoptWithoutSave(ctx, data, code) {
         const saved = adoptAccount(ctx, data, code);

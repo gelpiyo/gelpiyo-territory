@@ -39,6 +39,8 @@ const DEFAULT_BOARD_ID = 'gc01_gelpiyo-territory';
 const DEFAULT_BOARD = { eventId: DEFAULT_EVENT_ID, game: 'gelpiyo-territory', minSec: 60, maxSec: 3600, maxValue: 5000000, graceSec: 600 };
 const BOARD_CONFIG_KEYS = ['minSec', 'maxSec', 'maxValue', 'graceSec'];
 const EVENT_CONFIG_KEYS = [['eventStart', 'startMs'], ['eventEnd', 'endMs']];
+const REG_REPLAY_SEC = 86400;
+const INSTALL_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const CLIENT_TIMEOUT_MS = 15000;
 const SERVER_CONFIG_PATH = '/server-config.js';
 const SERVER_CONFIG_JS = `window.GelpiyoServerConfig = Object.freeze({ baseUrl: '', board: '${DEFAULT_BOARD_ID}', timeoutMs: ${CLIENT_TIMEOUT_MS} });\n`;
@@ -53,7 +55,7 @@ const SERVER_ERROR = 500;
 const FAIL_STATUS_MIN = 200;
 const FAIL_STATUS_MAX = 599;
 const ERROR_STATUS = {
-  bad_json: 400, bad_name: 400, bad_code: 400, bad_data: 400, bad_value: 400, bad_cleared: 400, bad_detail: 400, bad_test: 400,
+  bad_json: 400, bad_name: 400, bad_code: 400, bad_data: 400, bad_value: 400, bad_cleared: 400, bad_detail: 400, bad_install_id: 400, bad_test: 400,
   no_key: 401, bad_key: 401,
   not_found: 404, no_player: 404, code_not_found: 404, no_board: 404, no_event: 404, no_run: 404,
   bad_method: 405,
@@ -119,6 +121,7 @@ function seedState() {
     players: new Map(),
     devices: new Map(),
     codes: new Map(),
+    regs: new Map(),
     saves: new Map(),
     limits: new Map(),
     events: new Map([[DEFAULT_EVENT_ID, { name: DEFAULT_EVENT_NAME, startMs, endMs: startMs + EVENT_DAYS * SEC_PER_DAY * MS_PER_SEC }]]),
@@ -153,16 +156,36 @@ const dropDevicesOf = (pid) => [...state.devices]
   .filter(([, owner]) => owner === pid)
   .forEach(([keyHash]) => state.devices.delete(keyHash));
 
-function register(body) {
-  const name = cleanName(body.name);
-  const playerId = newId('p');
+function issueCredentials(playerId) {
   const deviceKey = newKey();
   const recoveryCode = newCode();
-  const codeHash = sha(normCode(recoveryCode));
-  state.players.set(playerId, { name, codeHash, createdAtMs: nowMs() });
+  const p = state.players.get(playerId);
+  if (p.codeHash) state.codes.delete(p.codeHash);
+  p.codeHash = sha(normCode(recoveryCode));
   state.devices.set(sha(deviceKey), playerId);
-  state.codes.set(codeHash, playerId);
-  return [CREATED, { playerId, name, deviceKey, recoveryCode }];
+  state.codes.set(p.codeHash, playerId);
+  return { playerId, name: p.name, deviceKey, recoveryCode };
+}
+
+function replayedPlayerOf(installId) {
+  const reg = state.regs.get(installId);
+  const fresh = reg !== undefined && nowMs() - reg.createdAtMs < REG_REPLAY_SEC * MS_PER_SEC;
+  return fresh && state.players.has(reg.playerId) ? reg.playerId : null;
+}
+
+function register(body) {
+  const name = cleanName(body.name);
+  const installId = String(body.installId ?? '');
+  if (installId !== '' && !INSTALL_ID_RE.test(installId)) throw new ApiError('bad_install_id');
+  const replayed = replayedPlayerOf(installId);
+  if (replayed !== null) {
+    dropDevicesOf(replayed);
+    return [OK, { ...issueCredentials(replayed), replayed: true }];
+  }
+  const playerId = newId('p');
+  state.players.set(playerId, { name, codeHash: '', createdAtMs: nowMs() });
+  if (installId !== '') state.regs.set(installId, { playerId, createdAtMs: nowMs() });
+  return [CREATED, issueCredentials(playerId)];
 }
 
 function me(pid) {
