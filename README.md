@@ -40,7 +40,7 @@ python -m http.server 8000
 ```
 
 - 操作説明の「タイトルに戻る」、設定の「操作説明を見る」でいつでも行き来できます
-- 対局中に「設定」を押した場合だけ「対局に戻る」が出るので、変更せず盤面へ戻れます
+- 対局を始めた後（中断してタイトルに戻るまで）に設定を開くと「対局に戻る」が出るので、変更せず盤面へ戻れます。対局中の「設定」から開いたときも、結果画面の「設定を変更する」から開いたときも同じです
 - 決着後は、結果画面の「設定を変更する」→「対局に戻る」で決着時の盤面を確認できます。対局画面の操作ボタンの列（Web版は操作パネル、Godot版は盤面の下）では「中断」の代わりに「結果を見る」が出るので、いつでも結果画面を開き直せます（Web版・Godot版とも同じ）
 - 決着した対局の結果（結果画面の内容）と決着した日時を、新しい順に直近5件まで端末に残します。タイトル画面・対局画面（Web版は操作ボタンの列、Godot版は「対戦設定の詳細」「ルール」の並び）・結果画面の「対局の記録」で一覧を開け、「閉じる」で開いた画面に戻ります（Web版はブラウザの localStorage、Godot版は端末の保存領域 `user://result_history.json`）
 
@@ -279,7 +279,7 @@ node tools/mock-server.mjs --web .
 | `godot/tests/` | Web版とのルール照合（`rules_check.gd`）、名前・ランキング（`account_ranking_check.gd`）、窓口との通信（`server_check.gd`）、フリックスクロール（`flick_scroll_check.gd`）、結果画面の開き直し（`result_return_check.gd`）、対局の記録（`result_history_check.gd`）。実行方法は[テスト](#テスト)を参照 |
 | `godot/images` | 作業フォルダ直下の `images/` へのリンク（実体は Web版と共用） |
 | `godot/project.godot` / `godot/export_presets.cfg` | Godot のプロジェクト設定 / iOS の書き出し設定 |
-| `godot/addons/godot_ai/` | エディタを Claude から操作するための godot-ai プラグイン（アプリの書き出し時には取り除かれます） |
+| `godot/addons/godot_ai/` | エディタを Claude から操作するための godot-ai プラグイン（書き出し時に外れるのは自動起動の設定だけで、プラグインのファイルはアプリに含まれます） |
 | `godot/tools/make_app_icon.gd` | アプリのアイコンを駒の画像から作るスクリプト |
 
 ### ルールが Web版と同じであることの確認
