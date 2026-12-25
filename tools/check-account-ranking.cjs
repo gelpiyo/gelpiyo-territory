@@ -12,7 +12,7 @@ const FIXTURE_SEED = 20261109;
 const FIXTURE_VERSION = 2;
 const MIN_FIXTURE_COUNTS = { encode: 200, formatRankPoints: 40, validateName: 40, transferCode: 30, challenge: 40, snapshotParse: 10 };
 const SNAPSHOT_MAX_BYTES = 512 * 1024;
-const AI_LEVELS = ['easy', 'normal', 'hard'];
+const AI_LEVELS = ['random', 'easy', 'normal', 'hard'];
 const STORAGE_KEYS = ['gelpiyo-theme', 'gelpiyo-result-history', 'gelpiyo-suspended-game', 'gelpiyo-account'];
 const PENDING_KEY = 'gelpiyo-pending-finish';
 const PENDING_LIMIT = 5;
@@ -111,6 +111,7 @@ function pick(rand, list) {
 const SPEC_ENCODE = [
     [45, 754300, 'hard', 384210],
     [45, 754300, 'easy', 128070],
+    [45, 754300, 'random', 128070],
     [45, 120000, 'normal', 313200],
     [0, 0, 'easy', 0],
     [10, 1500, 'normal', 71960],
@@ -138,7 +139,7 @@ function checkRankValues(ranking) {
     check('秒の丸め（正の 0.5 は切り上げ・負は 0・上限なし）', () => {
         same([499, 500, 1499, 1500, -500, -501, -5000, 3599499, 3599500, 400000000].map(ranking.playSeconds), [0, 1, 1, 2, 0, 0, 0, 3599, 3600, 400000]);
     });
-    check('定数', () => same([ranking.RANK_TIME_LIMIT_SEC, ranking.AI_WEIGHT], [3600, { easy: 1, normal: 2, hard: 3 }]));
+    check('定数', () => same([ranking.RANK_TIME_LIMIT_SEC, ranking.AI_WEIGHT], [3600, { random: 1, easy: 1, normal: 2, hard: 3 }]));
 }
 
 // --- §2 ランキング点の表示 -----------------------------------------------------
@@ -656,6 +657,52 @@ function checkChallengeInputs(engine) {
         same(engine.run('extraScore({ pieces: 3, planes: 2, cubes: 1, total: 18 })'), { pieces: 3, regions: 2, cubes: 1, total: 18 });
     });
 }
+// --- AIの強さ「適当」 ----------------------------------------------------------
+// 乱数を手の数で等分した真ん中の値に順に固定し、どの手も同じ幅の乱数で選ばれることを確かめます。
+function pickedWithEachRandom(count, choose) {
+    const originalRandom = Math.random;
+    try {
+        return Array.from({ length: count }, (_, index) => {
+            Math.random = () => (index + 0.5) / count;
+            return plain(choose().placements);
+        });
+    } finally {
+        Math.random = originalRandom;
+    }
+}
+// 「弱い」が選ぶ上位4手との違いが分かるよう、手が5個以上ある局面まで進めます。
+const RANDOM_AI_MIN_MOVES = 5;
+const MAX_ADVANCE_PLIES = 40;
+function advanceToWidePosition(board, movesOf, player = 1, pliesLeft = MAX_ADVANCE_PLIES) {
+    const moves = movesOf(board, player);
+    if (moves.length >= RANDOM_AI_MIN_MOVES || moves.length === 0 || pliesLeft === 0)
+        return { board, player, moves: plain(moves) };
+    return advanceToWidePosition(moves[pliesLeft % moves.length].nextBoard, movesOf, -player, pliesLeft - 1);
+}
+function checkRandomAiPicks(label, moves, choose) {
+    check(`適当のAI（${label}）: 置ける手すべてから同じ割合で選ぶ`, () => {
+        assert.ok(moves.length >= RANDOM_AI_MIN_MOVES, `手が ${moves.length} 個しかない`);
+        same(pickedWithEachRandom(moves.length, choose), moves.map(move => move.placements));
+    });
+}
+function checkRandomAi() {
+    const engine = loadWebEngine();
+    engine.run(`${SIMPLE_SETUP}; gameConfig.aiLevel = 'random'`);
+    const wide2d = advanceToWidePosition(engine.run('createInitialBoard()'), engine.run('getValidMovesOnBoard'));
+    engine.context.__board = wide2d.board;
+    engine.run('board = __board');
+    checkRandomAiPicks('2D', wide2d.moves, () => engine.run(`chooseAiMove(${wide2d.player})`));
+    const wide3d = advanceToWidePosition(engine.rules3d.createInitialBoard(), engine.rules3d.getValidMoves);
+    checkRandomAiPicks('エキストラ', wide3d.moves, () => engine.rules3d.chooseAiMove(wide3d.board, wide3d.player, 'random'));
+    check('適当のAI: 置ける手が無ければ null', () => {
+        engine.run('board = board.map(row => row.map(() => EMPTY))');
+        same([engine.run('chooseAiMove(FIRST)'), engine.rules3d.chooseAiMove(new Int8Array(EXTRA_CELL_COUNT), 1, 'random')], [null, null]);
+    });
+    check('適当のAI: 強さの名前と、保存データからの読み戻し', () => {
+        same(engine.run("SUPPORTED_AI_LEVELS.map(aiLevelLabel)"), ['適当', '弱い', '普通', '強い']);
+        same([...AI_LEVELS, 'x'].map(level => engine.run(`normalizeAiLevel('${level}')`)), [...AI_LEVELS, 'normal']);
+    });
+}
 function checkResumedFlag() {
     const engine = loadWebEngine();
     check('新しく始めた対局は resumed false', () => {
@@ -905,6 +952,7 @@ function checkPureModules(ranking, account) {
 function checkScriptBindings() {
     checkSnapshotRoundTrip();
     checkResultNotes();
+    checkRandomAi();
     checkResumedFlag();
     checkRankingRows();
 }

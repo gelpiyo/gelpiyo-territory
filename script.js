@@ -6,7 +6,7 @@ const GRAY = 3;
 const EVENT_BOARD_SIZE = 'event';
 const EXTRA_BOARD_SIZE = 'extra';
 const SUPPORTED_BOARD_SIZES = [9, 11, 13];
-const SUPPORTED_AI_LEVELS = ['easy', 'normal', 'hard'];
+const SUPPORTED_AI_LEVELS = ['random', 'easy', 'normal', 'hard'];
 const PIECE_IMAGE = {
     [FIRST]: 'images/unit_red_piece.png',
     [SECOND]: 'images/unit_blue_piece.png',
@@ -186,7 +186,7 @@ function cellKey(row, col) {
     return `${row},${col}`;
 }
 function aiLevelLabel(level) {
-    return level === 'hard' ? '強い' : level === 'normal' ? '普通' : '弱い';
+    return level === 'hard' ? '強い' : level === 'normal' ? '普通' : level === 'random' ? '適当' : '弱い';
 }
 function guideLabel(showGuide) {
     return showGuide ? 'ON' : 'OFF';
@@ -614,10 +614,15 @@ function minimax(sourceBoard, playerToMove, rootPlayer, depth, maximizingPlayer)
     }
     return best;
 }
+function pickRandom(items) {
+    return items[Math.floor(Math.random() * items.length)];
+}
 function chooseAiMove(player) {
     const moves = getValidMoves(player);
     if (moves.length === 0)
         return null;
+    if (gameConfig.aiLevel === 'random')
+        return pickRandom(moves);
     const simpleScore = move => {
         const counts = countPieces(move.nextBoard);
         const territories = getTerritoryRegions(move.nextBoard);
@@ -632,7 +637,7 @@ function chooseAiMove(player) {
             score: simpleScore(move)
         })).sort( (a, b) => b.score - a.score);
         const pool = ranked.slice(0, Math.min(4, ranked.length));
-        return pool[Math.floor(Math.random() * pool.length)].move;
+        return pickRandom(pool).move;
     }
     if (gameConfig.aiLevel === 'normal') {
         let bestMove = moves[0]

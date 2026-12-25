@@ -9,19 +9,19 @@ Web 版（index.html / script.js / style.css）と Godot 版（`godot/`）の両
 - ランキングは αTEST の窓口（Cloud Run）に相乗りします。接続先は [server-spec.md](server-spec.md) の §1 を見てください。
 - ランキングの板は 1 つです（すべての盤面をまとめて比べます）。対象は AI 戦だけで、人間同士の対局は送りません。
 - 記録するのは「最後まで打ち切って勝った対局」です。
-- 順位は「ランキング点 ＝ 得点 ×（3,600 − 対局秒数）× AI の強さ（弱い1・普通2・強い3）」の高い順です。窓口は最高点（整数）だけで順位を出すので、この値をそのまま送ります。値から得点・時間・強さには戻せません（戻す処理はありません）。対象は 60 分未満の対局だけです。
+- 順位は「ランキング点 ＝ 得点 ×（3,600 − 対局秒数）× AI の強さ（適当1・弱い1・普通2・強い3）」の高い順です。窓口は最高点（整数）だけで順位を出すので、この値をそのまま送ります。値から得点・時間・強さには戻せません（戻す処理はありません）。対象は 60 分未満の対局だけです。
 - 板は窓口に `gc01_gelpiyo-territory`（開催 gc01）として作られています。2026-11-10 に測った設定は、最短 30 秒・最長 3,600 秒・点の上限 10,000,000・猶予 600 秒です。開催 gc01 は 2026-11-30T14:59:59Z に終わりました。
 - 送る点は「結果画面の自分の点」です（2D: 駒の数＋陣×3、エキストラ: 駒＋平面陣×3＋立方陣×9）。
 - セーブの控えも対象です。自動でサーバーへ送り、引き継ぎのときに戻します（§7、送り方は server-spec.md の §5.8）。
 - 2D のゲームルール（rules / match / script.js のルール部分）には触りません。
 
 ## 1. ランキング点（Web・Godot で完全一致）
-定数: `RANK_TIME_LIMIT_SEC = 3600`、`AI_WEIGHT = {easy:1, normal:2, hard:3}`
+定数: `RANK_TIME_LIMIT_SEC = 3600`、`AI_WEIGHT = {random:1, easy:1, normal:2, hard:3}`（random は「適当」）
 - 秒数 sec = max(0, round(playMs / 1000))。round は結果画面の「対局時間」表示と同じ丸めです（Web: Math.round、Godot: roundi。正の数の 0.5 は切り上げ）。
 - value = score × (3600 − sec) × AI_WEIGHT[ai]
 - 次のときは無効です（Web: null、Godot: -1）。
   - score が 0 以上の整数でない。
-  - ai が easy・normal・hard 以外。
+  - ai が random・easy・normal・hard 以外。
   - playMs が有限の数でない。
   - sec ≥ 3600（60 分以上は対象外）。
 - 「整数」は 2^53 − 1（9,007,199,254,740,991）以下に限ります。Web の `Number.MAX_SAFE_INTEGER`、Godot の定数 `MAX_SAFE_INTEGER` です。score や計算した value がこれを超えるときも無効です（Web では正確な整数にならず、Godot の int ではあふれるため）。実際の得点は最大でも数百なので起きません。
@@ -30,6 +30,7 @@ Web 版（index.html / script.js / style.css）と Godot 版（`godot/`）の両
   |---|---|---|---|
   | 45 | 754300 | hard | 384210 |
   | 45 | 754300 | easy | 128070 |
+  | 45 | 754300 | random | 128070 |
   | 45 | 120000 | normal | 313200 |
   | 0 | 0 | easy | 0 |
   | 10 | 1500 | normal | 71960 |
@@ -50,7 +51,7 @@ Web 版（index.html / script.js / style.css）と Godot 版（`godot/`）の両
 ## 3. 対局の判定 buildChallengeResult(input)
 入力（Web はオブジェクト、Godot は同じキーの Dictionary。キー名はキャメルケースで両方同じ）:
 ```
-{ "vs": "ai"|"human", "side": "first"|"second", "ai": "easy"|"normal"|"hard",
+{ "vs": "ai"|"human", "side": "first"|"second", "ai": "random"|"easy"|"normal"|"hard",
   "mode": "simple"|"event"|"extra", "board": "11x11" | "<イベントのマップ名>" | "9x9x9",
   "guide": true|false, "resumed": true|false, "playMs": 整数,
   "self": {"pieces":n,"regions":n,"cubes":n,"total":n},
@@ -154,7 +155,7 @@ Web 版（index.html / script.js / style.css）と Godot 版（`godot/`）の両
 
 ### ランキング画面（Web: #ranking-overlay、Godot: "ranking"）
 - 見出し「ランキング」
-- 説明「AIとの対局で勝った記録を、すべての盤面をまとめて比べます。ランキング点は「得点 ×（3,600 − 対局の秒数）× AIの強さ（弱い1・普通2・強い3）」で、高い順に並びます。60分以上かかった対局は対象外です。」
+- 説明「AIとの対局で勝った記録を、すべての盤面をまとめて比べます。ランキング点は「得点 ×（3,600 − 対局の秒数）× AIの強さ（適当1・弱い1・普通2・強い3）」で、高い順に並びます。60分以上かかった対局は対象外です。」
 - 自分の行:
   - 名前ありなら「あなた：{名前}」と小さいボタン「名前を変える」。その下に自己ベストの行（server-spec.md の §5.6）。
   - 名前が無ければ「名前が未登録です。ランキングに参加するには名前を決めてください。」と小さいボタン「名前を決める」（名前の画面を開き、閉じるとランキング画面へ戻る）。

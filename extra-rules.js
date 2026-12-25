@@ -372,16 +372,20 @@
         }
         return bestMove;
     }
+    function pickRandom(items) {
+        return items[Math.floor(Math.random() * items.length)];
+    }
     function chooseAiMove(board, player, level) {
         const moves = getValidMoves(board, player);
         if (moves.length === 0) return null;
+        if (level === 'random') return pickRandom(moves);
         if (level === 'easy') {
             const ranked = moves.map(move => ({
                 move,
                 score: simpleScore(move, player)
             })).sort((a, b) => b.score - a.score);
             const pool = ranked.slice(0, Math.min(4, ranked.length));
-            return pool[Math.floor(Math.random() * pool.length)].move;
+            return pickRandom(pool).move;
         }
         if (level === 'normal') {
             let bestMove = moves[0];

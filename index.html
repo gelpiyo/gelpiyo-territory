@@ -240,6 +240,7 @@
 
         <fieldset id="ai-level-fieldset">
           <legend>AIの強さ</legend>
+          <label class="option-card"><input type="radio" name="aiLevel" value="random" /><span>適当</span></label>
           <label class="option-card"><input type="radio" name="aiLevel" value="easy" /><span>弱い</span></label>
           <label class="option-card"><input type="radio" name="aiLevel" value="normal" checked /><span>普通</span></label>
           <label class="option-card"><input type="radio" name="aiLevel" value="hard" /><span>強い</span></label>
@@ -348,7 +349,7 @@
   <div id="ranking-overlay" class="overlay hidden" aria-modal="true" role="dialog" aria-labelledby="ranking-title">
     <div class="modal-card ranking-card">
       <h2 id="ranking-title">ランキング</h2>
-      <p class="setup-text">AIとの対局で勝った記録を、すべての盤面をまとめて比べます。ランキング点は「得点 ×（3,600 − 対局の秒数）× AIの強さ（弱い1・普通2・強い3）」で、高い順に並びます。60分以上かかった対局は対象外です。</p>
+      <p class="setup-text">AIとの対局で勝った記録を、すべての盤面をまとめて比べます。ランキング点は「得点 ×（3,600 − 対局の秒数）× AIの強さ（適当1・弱い1・普通2・強い3）」で、高い順に並びます。60分以上かかった対局は対象外です。</p>
       <div id="ranking-player" class="ranking-player">
         <span id="ranking-player-text" class="ranking-player-text">名前が未登録です。ランキングに参加するには名前を決めてください。</span>
         <button id="ranking-name-button" class="ghost tiny" type="button">名前を決める</button>

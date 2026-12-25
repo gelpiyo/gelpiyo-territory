@@ -1,7 +1,7 @@
 // ランキング点の計算と表示・対局の判定。サーバーとは通信しない純粋な処理だけを置きます。
 (function () {
     const RANK_TIME_LIMIT_SEC = 3600;
-    const AI_WEIGHT = Object.freeze({ easy: 1, normal: 2, hard: 3 });
+    const AI_WEIGHT = Object.freeze({ random: 1, easy: 1, normal: 2, hard: 3 });
     const MS_PER_SECOND = 1000;
     const THOUSANDS_SEPARATOR = /\B(?=(\d{3})+(?!\d))/g;
     const NO_POINTS_TEXT = '-';
