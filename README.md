@@ -262,7 +262,7 @@ node tools/mock-server.mjs --web .
 
 ## iPhone アプリ版（Godot）
 
-同じゲームを Godot 4.7（GDScript）で作り直したものです。Web版のファイルはそのまま残してあり、両方を並行して使えます。Godot プロジェクトは `godot/project.godot` で、Godot 用のファイルはすべて `godot/` にまとめてあります。Godot で開くときは `godot/` フォルダを開いてください。
+同じゲームを Godot 4.8（GDScript）で作り直したものです。Web版のファイルはそのまま残してあり、両方を並行して使えます。Godot プロジェクトは `godot/project.godot` で、Godot 用のファイルはすべて `godot/` にまとめてあります。Godot で開くときは `godot/` フォルダを開いてください。
 
 画像の実体は Web版と同じ作業フォルダ直下の `images/` だけです。Godot はプロジェクトのフォルダの外を読めないため、`godot/images` に `../images` へのリンク（シンボリックリンク）を置いています。画像を差し替えるときは `images/` だけを更新すれば、Web版と Godot版の両方に反映されます。
 
@@ -313,7 +313,7 @@ node tools/export-godot-data.cjs
 
 iOS 用のビルドは Mac と Xcode でしか作れません。
 
-1. Mac に Godot 4.7.2 と Xcode を入れ、Godot のエディタで「エディタ → エクスポートテンプレートを管理」からテンプレートを入れます
+1. Mac に Godot 4.8 と Xcode を入れ、Godot のエディタで「エディタ → エクスポートテンプレートを管理」からテンプレートを入れます
 2. `godot/` フォルダ（`godot/project.godot`）を Godot で開き、「プロジェクト → エクスポート」で **iOS** を選びます
 3. **App Store Team ID** に Apple Developer Program のチームIDを入れます。Bundle Identifier は仮に `jp.co.taica.gelpiyo-territory` にしてあります
 4. 「プロジェクトをエクスポート」で Xcode プロジェクトを書き出します（`export_project_only` が有効なので、Xcode プロジェクトだけが作られます）
